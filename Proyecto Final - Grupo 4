@@ -1,1 +1,682 @@
+#include <iostream>
+#include <string>
+#include <iomanip>
+#include <fstream>  
+#include <cstdlib>
+#include <ctime>    
+#include <cstring>  
 
+using namespace std;
+
+// CÓDIGOS DE COLOR ANSI ESTÁNDAR
+#define RESET   "\033[0m"
+#define ROJO    "\033[31m"
+#define AMARILLO "\033[33m"
+#define VERDE   "\033[32m"
+#define AZUL    "\033[34m"
+#define NARANJA "\033[33m" 
+#define BLANCO  "\033[37m"
+#define CELESTE "\033[36m"
+#define MORADA  "\033[35m"
+#define CAFE    "\033[31m" 
+
+struct Estacion {
+    int id;
+    char nombreLineas[25]; 
+    char nombreTerminal[50];  
+};
+
+
+struct RutaCalculada {
+    int numRuta;         
+    int idOrigen;        
+    int idDestino;       
+    int tiempoMinutos;   
+    float costoBs;       
+    char lineaOrigenPersistente[25]; 
+};
+
+
+void guardarCajaPersistente(float saldo) {
+    ofstream archivoCaja("caja.txt");
+    if (archivoCaja) {
+        archivoCaja << fixed << setprecision(2) << saldo;
+        archivoCaja.close();
+    }
+}
+
+void guardarHistorialBinario(RutaCalculada ruta) {
+    ofstream archivoBin("ruta_calculada.bin", ios::binary | ios::app); 
+    if (!archivoBin) {
+        cout << "\n [ERROR] No se pudo abrir el archivo para guardar." << endl;
+        return;
+    }
+    archivoBin.write((char*)&ruta, sizeof(RutaCalculada));
+    archivoBin.close();
+}
+
+void generarTicketTexto(int numRuta, string nOrig, string lOrig, string nDest, string lDest, int trans, string nTrans, int tiempo, float costo, string tipoPasTexto, int edadPas, int esHoraPico, int metodoPago, tm* horaLocal) {
+    ofstream ticket("ticket_viaje.txt"); 
+    if (!ticket) {
+        cout << "\n [ERROR] No se pudo crear el ticket_viaje.txt" << endl;
+        return;
+    }
+
+    ticket << "===========================================================" << endl;
+    ticket << "                  MI TELEFERICO - LA PAZ                   " << endl; 
+    ticket << "           Sistema de Optimizacion de Transporte           " << endl; 
+    ticket << "===========================================================" << endl;
+    
+    ticket << " Ticket N°: 00" << numRuta << "             Fecha: " 
+           << setfill('0') << setw(2) << horaLocal->tm_mday << "/"
+           << setfill('0') << setw(2) << (horaLocal->tm_mon + 1) << "/"
+           << (horaLocal->tm_year + 1900) << endl;
+           
+    ticket << " Hora: " << setfill('0') << setw(2) << horaLocal->tm_hour << ":" 
+           << setfill('0') << setw(2) << horaLocal->tm_min << endl;
+           
+    ticket << " Metodo Pago: " << (metodoPago == 2 ? "Tarjeta Virtual (Cero Filas)" : "Efectivo en Ventanilla") << endl;
+    
+    if (esHoraPico) {
+        if (metodoPago == 2) {
+            ticket << " [INFO] Hora Pico activa: Evito fila en anden por uso de Tarjeta." << endl;
+        } else {
+            ticket << " [ALERTA] VIAJE REALIZADO EN HORA PICO (Alta afluencia en boleteria)" << endl;
+        }
+    }
+    ticket << "-----------------------------------------------------------" << endl;
+    ticket << " Tipo de Pasajero: " << tipoPasTexto << endl;
+    ticket << " Edad Registrada : " << edadPas << " anos" << endl;
+    ticket << " Origen:  " << nOrig << " (" << lOrig << ")" << endl; 
+    ticket << " Destino: " << nDest << " (" << lDest << ")" << endl; 
+    ticket << "-----------------------------------------------------------" << endl;
+    
+    if (trans == 1) {
+        ticket << " Tipo de viaje: Con transbordo en " << nTrans << endl; 
+        ticket << " Desglose de tarifa:" << endl; 
+        if (tipoPasTexto != "Normal") {
+            ticket << "   - Tarifa Preferencial:                   Bs 1.50" << endl;
+            ticket << "   - Transbordo Preferencial:               Bs 1.00" << endl;
+        } else {
+            ticket << "   - Primera linea (" << lOrig << "):       Bs 3.00" << endl; 
+            ticket << "   - Transbordo (" << lDest << "):          Bs 2.00" << endl; 
+        }
+    } else {
+        ticket << " Tipo de viaje: Directo sin escalas" << endl;
+        ticket << " Desglose de tarifa:" << endl;
+        ticket << "   - Tarifa Basica:                         Bs " << (tipoPasTexto != "Normal" ? "1.50" : "3.00") << endl;
+    }
+    
+    ticket << "-----------------------------------------------------------" << endl;
+    ticket << " Tiempo estimado total: " << tiempo << " minutos" << endl; 
+    ticket << " Costo total del viaje: Bs " << fixed << setprecision(2) << costo << endl; 
+    ticket << "===========================================================" << endl;
+    ticket << " ¡Gracias por usar Mi Teleferico!                          " << endl; 
+    ticket << " El transporte por cable reduce el trafico y               " << endl; 
+    ticket << " contribuye a una ciudad mas limpia y sostenible.          " << endl; 
+    ticket << "===========================================================" << endl;
+    ticket.close();
+}
+
+float calcularRuta(int orig, int dest, int transbordo, int idTransbordo, int numRuta, Estacion lista[], int totalEstaciones, int edadPas, int metodoPago) {
+    int tiempoTotal = 0;
+    float precioTotal = 0.0;
+    string nombreOrig = "Desconocido", nombreDest = "Desconocido", nombreTrans = "Ninguno";
+    string lineaOrig = "", lineaDest = "";
+    string tipoPasTexto = "";
+
+    time_t tiempoActual = time(0);
+    tm* horaLocal = localtime(&tiempoActual);
+    int hora = horaLocal->tm_hour;
+    int minuto = horaLocal->tm_min;
+
+    int esHoraPico = 0;
+    if ((hora == 7 && minuto >= 30) || (hora == 8) || (hora == 9 && minuto == 0) ||
+        (hora == 18) || (hora == 19 && minuto <= 30)) {
+        esHoraPico = 1;
+    }
+
+    for(int i = 0; i < totalEstaciones; i++) {
+        if(lista[i].id == orig) {
+            nombreOrig = lista[i].nombreTerminal;
+            lineaOrig = lista[i].nombreLineas;
+        }
+        if(lista[i].id == dest) {
+            nombreDest = lista[i].nombreTerminal;
+            lineaDest = lista[i].nombreLineas;
+        }
+        if(transbordo == 1 && lista[i].id == idTransbordo) {
+            nombreTrans = lista[i].nombreTerminal;
+        }
+    }
+
+   
+    bool tieneDescuento = false;
+    if (edadPas < 18) {
+        tipoPasTexto = "Estudiante (Menor de edad)";
+        tieneDescuento = true;
+    } 
+    else if (edadPas >= 60 && edadPas <= 100) {
+        tipoPasTexto = "Adulto Mayor / Tercera Edad";
+        tieneDescuento = true;
+    } 
+    else {
+        tipoPasTexto = "Normal";
+        tieneDescuento = false;
+    }
+
+    if (transbordo == 1) {
+        if (tieneDescuento) {
+            precioTotal = 2.50; 
+        } else {
+            precioTotal = 5.00; 
+        }
+        int tramos1 = abs(orig - idTransbordo);
+        int tramos2 = abs(idTransbordo - dest);
+        if (tramos1 == 0) tramos1 = 1;
+        if (tramos2 == 0) tramos2 = 1;
+        tiempoTotal = (tramos1 * 4) + (tramos2 * 4) + 5; 
+    } else {
+        if (tieneDescuento) {
+            precioTotal = 1.50; 
+        } else {
+            precioTotal = 3.00; 
+        }
+        int tramos = abs(orig - dest);
+        if (tramos == 0) tramos = 1;
+        tiempoTotal = tramos * 5; 
+    }
+
+    if (esHoraPico && metodoPago == 1) {
+        tiempoTotal += 4; 
+    }
+
+    cout << "\n------------------------------------------------------------" << endl;
+    cout << "                RESUMEN DEL TRAMO GENERADO                  " << endl; 
+    cout << "------------------------------------------------------------" << endl;
+    cout << " Fecha de Compra    : " 
+         << setfill('0') << setw(2) << horaLocal->tm_mday << "/"
+         << setfill('0') << setw(2) << (horaLocal->tm_mon + 1) << "/"
+         << (horaLocal->tm_year + 1900) << endl;
+    cout << " Hora de Compra     : " 
+         << setfill('0') << setw(2) << horaLocal->tm_hour << ":" 
+         << setfill('0') << setw(2) << horaLocal->tm_min << endl;
+    cout << " Metodo de Pago     : " << (metodoPago == 2 ? "Tarjeta Virtual (Acceso Directo)" : "Efectivo") << endl;
+    cout << " Ruta Asignada      : #" << numRuta << endl; 
+    cout << " Edad Registrada    : " << edadPas << " anos" << endl;
+    cout << " Clasificacion      : " << VERDE << tipoPasTexto << RESET << endl;
+    cout << " Estacion de Origen : [" << orig << "] " << nombreOrig << " (" << lineaOrig << ")" << endl; 
+    cout << " Estacion de Destino: [" << dest << "] " << nombreDest << " (" << lineaDest << ")" << endl;
+    
+    if (transbordo == 1) {
+        cout << " Tipo de viaje      : Con transbordo en: " << nombreTrans << endl;
+    } else {
+        cout << " Tipo de viaje      : Directo (Misma Linea)" << endl;
+    }
+
+    if (esHoraPico) {
+        if (metodoPago == 2) {
+            cout << " Tiempo Estimado    : " << VERDE << tiempoTotal << " minutos (Fila evitada con Tarjeta)" << RESET << endl;
+        } else {
+            cout << " Tiempo Estimado    : " << AMARILLO << tiempoTotal << " minutos (Incluye +4 min por fila en boleteria)" << RESET << endl;
+        }
+    } else {
+        cout << " Tiempo Estimado    : " << tiempoTotal << " minutos." << endl;
+    }
+    
+    cout << " Precio Final       : " << fixed << setprecision(2) << precioTotal << " Bs." << endl; 
+    cout << "------------------------------------------------------------" << endl;
+
+    // Caja de monedas para pagos en efectivo
+    
+    if (metodoPago == 1) {
+        float efectivoIngresado = 0.0;
+        cout << "\n[VENTANILLA] Ingrese con cuanto efectivo paga el pasajero (Bs.): ";
+        cin >> efectivoIngresado;
+
+        while (efectivoIngresado < precioTotal) {
+            cout << ROJO << " [ERROR] El efectivo es insuficiente. El costo es de " << precioTotal << " Bs." << RESET << endl;
+            cout << " Ingrese un monto valido (Bs.): ";
+            cin >> efectivoIngresado;
+        }
+
+        float cambio = efectivoIngresado - precioTotal;
+        cout << "\n------------------------------------------------------------" << endl;
+        cout << "                    DESGLOSE DE CAMBIO                      " << endl;
+        cout << "------------------------------------------------------------" << endl;
+        cout << " Cambio Total a devolver: " << VERDE << cambio << " Bs." << RESET << endl;
+
+        int cambioCentavos = (cambio * 100) + 0.5; 
+
+        int monedas5 = cambioCentavos / 500; cambioCentavos %= 500;
+        int monedas2 = cambioCentavos / 200; cambioCentavos %= 200;
+        int monedas1 = cambioCentavos / 100; cambioCentavos %= 100;
+        int monedas050 = cambioCentavos / 50;
+
+        if (monedas5 > 0) cout << "  - Monedas de 5.00 Bs. : " << monedas5 << endl;
+        if (monedas2 > 0) cout << "  - Monedas de 2.00 Bs. : " << monedas2 << endl;
+        if (monedas1 > 0) cout << "  - Monedas de 1.00 Bs. : " << monedas1 << endl;
+        if (monedas050 > 0) cout << "  - Monedas de 0.50 Bs. : " << monedas050 << endl;
+        cout << "------------------------------------------------------------" << endl;
+    }
+
+    RutaCalculada nuevaRuta;
+    memset(&nuevaRuta, 0, sizeof(RutaCalculada)); 
+    nuevaRuta.numRuta = numRuta;
+    nuevaRuta.idOrigen = orig;
+    nuevaRuta.idDestino = dest;
+    nuevaRuta.tiempoMinutos = tiempoTotal;
+    nuevaRuta.costoBs = precioTotal;
+    
+    strncpy(nuevaRuta.lineaOrigenPersistente, lineaOrig.c_str(), 24);
+    
+    guardarHistorialBinario(nuevaRuta);
+    generarTicketTexto(numRuta, nombreOrig, lineaOrig, nombreDest, lineaDest, transbordo, nombreTrans, tiempoTotal, precioTotal, tipoPasTexto, edadPas, esHoraPico, metodoPago, horaLocal);
+
+    return precioTotal; 
+}
+
+int main() {
+    srand(time(0));
+
+    const int CANTIDAD_ESTACIONES = 27; 
+    Estacion listaEstaciones[CANTIDAD_ESTACIONES] = {
+        {1, "Linea Roja ", "16 de Julio / Jach'a Qhathu"},
+        {2, "Linea Roja ", "Cementerio General / Ajayu Uma"},
+        {3, "Linea Roja ", "Taypi Uta / Estacion Central"},
+        {4, "Linea Amarilla ", "Qhana Pata / Mirador"},
+        {5, "Linea Amarilla ", "Suphu Kachi / Buenos Aires"},
+        {6, "Linea Amarilla ", "Waka Chaki / Sopocachi"},
+        {7, "Linea Amarilla ", "Chuqi Apu / Libertador"},
+        {8, "Linea Verde ", "Alto Obrajes / Jinch'upampa"},
+        {9, "Linea Verde ", "Obrajes / Aynacha Obrajes"},
+        {10, "Linea Verde ", "Irpavi"},
+        {11, "Linea Azul ", "Rio Seco / Wana Jawira"},
+        {12, "Linea Azul ", "UPEA / Yatina Uta"},
+        {13, "Linea Azul ", "Plaza La Paz / Suma Qamana"},
+        {14, "Linea Azul ", "Plaza Libertad / Qhana Taki"},
+        {15, "Linea Naranjada ", "Riosinho Armentia"},
+        {16, "Linea Naranjada ", "Apachita"},
+        {17, "Linea Naranjada ", "La Plaza / Monumento Busch"},
+        {18, "Linea Blanca ", "Plaza Villarroel"},
+        {19, "Linea Blanca ", "Monumentos Busch / Quri Phantacha"},
+        {20, "Linea BLanca ", "Plaza Triangular / Pukara"},
+        {21, "Linea Blanca ", "San Jorge / Utjawi"},
+        {22, "Linea Celeste ", "Cancha Zapata / Maya Uta"},
+        {23, "Linea Celeste ", "El Prado / Chuqi Apu"},
+        {24, "Linea Morada ", "Obelisco / Jiwaki"},
+        {25, "Linea Morada ", "Faro Murillo"},
+        {26, "Linea Morada ", "6 de Marzo"},
+        {27, "Linea cafe ", "Las Villas"}
+    };
+
+    int contadorRutas = 101; 
+    string opcion = ""; 
+
+    int idEstacionCerrada = -1; 
+    int indiceMantenimiento = -1;
+    float gananciasAcumuladas = 0.0; 
+    string contrasenaCorrecta = "12345678912"; 
+
+    ifstream cargarMaint("mantenimiento.txt");
+    if (cargarMaint) {
+        cargarMaint >> idEstacionCerrada >> indiceMantenimiento;
+        cargarMaint.close();
+    }
+
+    ifstream cargarCaja("caja.txt");
+    if (cargarCaja) {
+        cargarCaja >> gananciasAcumuladas;
+        cargarCaja.close();
+    }
+
+    do {
+        #ifdef _WIN32
+            system("cls"); 
+        #else
+            system("clear"); 
+        #endif
+
+        cout << "=========================================" << endl;
+        cout << "   BIENVENIDO AL SISTEMA MI TELEFERICO   " << endl; 
+        cout << "=========================================" << endl;
+        cout << "1. Planificar un nuevo viaje " << endl; 
+        cout << "2. Ver historial de rutas guardadas" << endl; 
+        cout << "3. Reportar linea en mantenimiento o desvio" << endl; 
+        cout << "4. Salir" << endl;
+        cout << "=========================================" << endl;
+        
+        if (idEstacionCerrada != -1) {
+            cout << " [AVISO] Alerta de corte activa en ID [" << idEstacionCerrada << "]" << endl;
+            cout << "=========================================" << endl;
+        }
+        
+        cout << "Elija una opcion (1-4): ";
+        cin >> opcion;
+
+        // PANEL DEL PROPIETARIO CON CONTRASEÑA SECRETA
+        
+        if (opcion == contrasenaCorrecta) {
+            #ifdef _WIN32
+                system("cls");
+            #else
+                system("clear");
+            #endif
+
+            int totalRutasHistorico = 0;
+            int maxTiempo = 0;
+            float sumaCostosHistorico = 0;
+            float promedioCosto = 0;
+            
+            int conteoEstaciones[28] = {0}; 
+            int idEstacionEstrella = -1;
+            int maxVisitas = 0;
+
+            float dineroRoja = 0, dineroAmarilla = 0, dineroVerde = 0, dineroAzul = 0, dineroMorada = 0, dineroOtras = 0;
+
+            ifstream archivoBin("ruta_calculada.bin", ios::binary); 
+            if (archivoBin) {
+                RutaCalculada rLeida;
+                while (archivoBin.read((char*)&rLeida, sizeof(RutaCalculada))) {
+                    totalRutasHistorico++;
+                    sumaCostosHistorico += rLeida.costoBs;
+                    if (rLeida.tiempoMinutos > maxTiempo) {
+                        maxTiempo = rLeida.tiempoMinutos;
+                    }
+                    if(rLeida.idOrigen >= 1 && rLeida.idOrigen <= 27) conteoEstaciones[rLeida.idOrigen]++;
+                    if(rLeida.idDestino >= 1 && rLeida.idDestino <= 27) conteoEstaciones[rLeida.idDestino]++;
+
+                    string colorStr(rLeida.lineaOrigenPersistente);
+                    if (colorStr == "Linea Roja ") dineroRoja += rLeida.costoBs;
+                    else if (colorStr == "Linea Amarilla ") dineroAmarilla += rLeida.costoBs;
+                    else if (colorStr == "Linea Verde ") dineroVerde += rLeida.costoBs;
+                    else if (colorStr == "Linea Azul ") dineroAzul += rLeida.costoBs;
+                    else if (colorStr == "Linea Morada ") dineroMorada += rLeida.costoBs;
+                    else dineroOtras += rLeida.costoBs;
+                }
+                archivoBin.close();
+                
+                if (totalRutasHistorico > 0) {
+                    promedioCosto = sumaCostosHistorico / totalRutasHistorico;
+                }
+
+                for(int i = 1; i <= 27; i++) {
+                    if(conteoEstaciones[i] > maxVisitas) {
+                        maxVisitas = conteoEstaciones[i];
+                        idEstacionEstrella = i;
+                    }
+                }
+            }
+
+            string nombreEstacionEstrella = "Ninguna aun";
+            if(idEstacionEstrella != -1) {
+                for(int i = 0; i < CANTIDAD_ESTACIONES; i++) {
+                    if(listaEstaciones[i].id == idEstacionEstrella) {
+                        nombreEstacionEstrella = listaEstaciones[i].nombreTerminal;
+                    }
+                }
+            }
+
+            string lineaMasRentable = "Ninguna";
+            float maxDineroLinea = 0;
+            if (dineroRoja > maxDineroLinea) { maxDineroLinea = dineroRoja; lineaMasRentable = "Linea Roja"; }
+            if (dineroAmarilla > maxDineroLinea) { maxDineroLinea = dineroAmarilla; lineaMasRentable = "Linea Amarilla"; }
+            if (dineroVerde > maxDineroLinea) { maxDineroLinea = dineroVerde; lineaMasRentable = "Linea Verde"; }
+            if (dineroAzul > maxDineroLinea) { maxDineroLinea = dineroAzul; lineaMasRentable = "Linea Azul"; }
+            if (dineroMorada > maxDineroLinea) { maxDineroLinea = dineroMorada; lineaMasRentable = "Linea Morada"; }
+
+            cout << "========================================================" << endl;
+            cout << "      PANEL DE CONTROL FINANCIERO Y OPERATIVO          " << endl;
+            cout << "========================================================" << endl;
+            cout << " 1. RENDIMIENTO FINANCIERO (CAJA ACUMULADA FISICA):" << endl;
+            cout << "    --> Historial de Ventas Acumulado: " << VERDE << fixed << setprecision(2) << gananciasAcumuladas << " Bs." << RESET << endl;
+            cout << "--------------------------------------------------------" << endl;
+            cout << " 2. METRICAS ESTADISTICAS AVANZADAS:" << endl;
+            cout << "    --> Total viajes guardados: " << totalRutasHistorico << endl;
+            cout << "    --> Viaje mas largo       : " << maxTiempo << " minutos." << endl;
+            cout << "    --> Promedio gastado/ticket: " << fixed << setprecision(2) << promedioCosto << " Bs." << endl;
+            cout << "    --> Estacion mas transitada: [" << idEstacionEstrella << "] " << nombreEstacionEstrella << " (" << maxVisitas << " visitas)" << endl;
+            cout << "    --> LINEA MAS RENTABLE     : " << CELESTE << lineaMasRentable << RESET << " (Recaudado: " << maxDineroLinea << " Bs.)" << endl;
+            cout << "--------------------------------------------------------" << endl;
+            cout << " 3. REPORTE TECNICO DE INFRAESTRUCTURA:" << endl;
+            
+            if (idEstacionCerrada == -1) {
+                cout << "    --> Red operando al 100%. No se registran cortes." << endl;
+            } else {
+                cout << "    --> Estacion Fuera de Servicio: " << listaEstaciones[indiceMantenimiento].nombreTerminal << endl;
+                cout << "    --> Linea afectada: " << listaEstaciones[indiceMantenimiento].nombreLineas << " (ID: " << idEstacionCerrada << ")" << endl;
+                cout << "    --> Estado: Mantenimiento persistente guardado en disco." << endl;
+            }
+            cout << "========================================================" << endl;
+            
+            // -----LIMPIEZA PARA EL PROPIETARIO ----
+            
+            cout << "\n[MENU DE ADMINISTRACION - OPCIONES DE CONTROL]" << endl;
+            cout << "1. Retirar solo el dinero de la caja fisica (Mantener historial)" << endl;
+            cout << "2. Limpiar todo el sistema (Resetear caja e historial binario por completo)" << endl;
+            cout << "3. Habilitar estaciones en mantenimiento (Dar de alta red)" << endl;
+            cout << "4. Regresar al Menu Principal" << endl;
+            cout << "Seleccione una opcion (1-4): ";
+            int opAdmin = 4;
+            cin >> opAdmin;
+
+            if (opAdmin == 1) {
+                gananciasAcumuladas = 0.0;
+                guardarCajaPersistente(gananciasAcumuladas);
+                cout << "\n [SISTEMA] ¡Saldo retirado! La caja fisica ha sido puesta en 0.00 Bs." << endl;
+                cout << " Presione Enter para continuar..."; cin.get(); cin.get();
+            } 
+            else if (opAdmin == 2) {
+                int confirmar = 0;
+                cout << ROJO << "\n [CUIDADO] ¿Esta seguro de borrar todo el historial de viajes y caja? (1: Si, 0: No): " << RESET;
+                cin >> confirmar;
+                if (confirmar == 1) {
+                    gananciasAcumuladas = 0.0;
+                    guardarCajaPersistente(gananciasAcumuladas);
+                    remove("ruta_calculada.bin"); // Elimina el historial binario por completo
+                    cout << "\n [SISTEMA] ¡Reset total completado! Historial y caja borrados." << endl;
+                    cout << " Presione Enter para continuar..."; cin.get(); cin.get();
+                }
+            } 
+            else if (opAdmin == 3) {
+                if (idEstacionCerrada != -1) {
+                    idEstacionCerrada = -1;
+                    indiceMantenimiento = -1;
+                    remove("mantenimiento.txt"); 
+                    cout << "\n [INFO] ¡Red restablecida con exito! Todas las estaciones operando." << endl;
+                    cout << " Presione Enter para continuar..."; cin.get(); cin.get();
+                } else {
+                    cout << "\n No hay estaciones caidas actualmente." << endl;
+                    cout << " Presione Enter para continuar..."; cin.get(); cin.get();
+                }
+            }
+            continue; 
+        }
+
+        if (opcion != "1" && opcion != "2" && opcion != "3" && opcion != "4") {
+            cout << "\nOpcion no valida. Intente de nuevo...";
+            cin.get(); cin.get();
+            continue;
+        }
+
+        if (opcion == "1") {
+            int orig, dest, transbordo = 0, idTransbordo = 0, edadPasajero = 0, metodoPago = 1;
+            string lineaOrigenCheck = "", lineaDestinoCheck = "";
+            
+            #ifdef _WIN32
+                system("cls");
+            #else
+                system("clear");
+            #endif
+
+            cout << "========================================" << endl;
+            cout << "         PLANIFICACION DE RUTA          " << endl; 
+            cout << "========================================" << endl;
+            
+            if (idEstacionCerrada != -1) {
+                cout << " [ALERTA DE TRAFICO] Mantenimiento en: " << endl;
+                cout << " --> " << listaEstaciones[indiceMantenimiento].nombreLineas 
+                     << "- " << listaEstaciones[indiceMantenimiento].nombreTerminal << endl;
+                cout << "========================================" << endl;
+            }
+
+            cout << "IDs Disponibles:" << endl;
+            for (int i = 0; i < CANTIDAD_ESTACIONES; i++) {
+                string colorEstacion = listaEstaciones[i].nombreLineas;
+                
+                if (colorEstacion == "Linea Roja ") cout << ROJO;
+                else if (colorEstacion == "Linea Amarilla ") cout << AMARILLO;
+                else if (colorEstacion == "Linea Verde ") cout << VERDE;
+                else if (colorEstacion == "Linea Azul ") cout << AZUL;
+                else if (colorEstacion == "Linea Naranjada ") cout << NARANJA;
+                else if (colorEstacion == "Linea Blanca ") cout << BLANCO;
+                else if (colorEstacion == "Linea Celeste ") cout << CELESTE;
+                else if (colorEstacion == "Linea Morada ") cout << MORADA;
+                else if (colorEstacion == "Linea cafe ") cout << CAFE;
+
+                cout << "  [" << listaEstaciones[i].id << "] " 
+                     << listaEstaciones[i].nombreLineas << "- " 
+                     << listaEstaciones[i].nombreTerminal << RESET << endl;
+            }
+            cout << "========================================" << endl;
+
+            cout << "Ingrese ID de la Estacion Origen: "; 
+            cin >> orig;
+            cout << "Ingrese ID de la Estacion Destino: "; 
+            cin >> dest;
+
+            if (orig == idEstacionCerrada || dest == idEstacionCerrada) {
+                cout << "\n [ERROR] Estacion cerrada por mantenimiento hoy." << endl;
+                cin.get(); cin.get();
+                continue;
+            }
+            
+            cout << "Ingrese la edad del pasajero: ";
+            cin >> edadPasajero;
+
+            if (edadPasajero > 100) {
+                cout << "\n " << ROJO << "==========================================================" << RESET << endl;
+                cout << "  " << ROJO << "[ALERTA OPERATIVA] Edad fuera de rango de servicio ordinario." << RESET << endl;
+                cout << "  Por favor, llame directamente al propietario de la linea: " << endl;
+                cout << "  --> NUMERO DE REFERENCIA TECNICA: " << AMARILLO << "67021452" << RESET << endl;
+                cout << " " << ROJO << "==========================================================" << RESET << endl;
+                cout << "\nPresione Enter para regresar al Menu...";
+                cin.get(); cin.get();
+                continue; 
+            }
+
+            cout << "Seleccione Metodo de Pago (1: Efectivo en Ventanilla, 2: Tarjeta Mi Teleferico): ";
+            cin >> metodoPago;
+
+            // Sincroniza el contador dinámicamente con el tamaño del archivo binario real
+            int tempContador = 0;
+            ifstream archivoBinCheck("ruta_calculada.bin", ios::binary);
+            if (archivoBinCheck) {
+                RutaCalculada rTemp;
+                while (archivoBinCheck.read((char*)&rTemp, sizeof(RutaCalculada))) {
+                    tempContador++;
+                }
+                archivoBinCheck.close();
+            }
+            contadorRutas = 101 + tempContador;
+
+            for(int i = 0; i < CANTIDAD_ESTACIONES; i++) {
+                if(listaEstaciones[i].id == orig) lineaOrigenCheck = listaEstaciones[i].nombreLineas;
+                if(listaEstaciones[i].id == dest) lineaDestinoCheck = listaEstaciones[i].nombreLineas;
+            }
+
+            if (lineaOrigenCheck != lineaDestinoCheck) {
+                cout << "\n [AVISO] Las estaciones son de diferentes lineas." << endl;
+                cout << " --> Su viaje requiere hacer TRANSBORDO obligatoriamente." << endl;
+                cout << " --> El costo se auto-ajustara por control de edad." << endl << endl;
+                
+                transbordo = 1; 
+                cout << "Ingrese el ID de la Estacion donde hara el transbordo: ";
+                cin >> idTransbordo;
+                
+                if (idTransbordo == idEstacionCerrada) {
+                    cout << "\n [ERROR] No puede hacer transbordo en una de las estaciones en mantenimiento." << endl;
+                    cin.get(); cin.get();
+                    continue;
+                }
+            } else {
+                cout << "\n [INFO] Viaje directo detectado en la " << lineaOrigenCheck << "." << endl;
+                transbordo = 0;
+            }
+
+            cout << "\n[Procesando trayecto...]" << endl;
+            
+            gananciasAcumuladas += calcularRuta(orig, dest, transbordo, idTransbordo, contadorRutas, listaEstaciones, CANTIDAD_ESTACIONES, edadPasajero, metodoPago);
+            guardarCajaPersistente(gananciasAcumuladas);
+            
+            cout << "\nPresione Enter para continuar...";
+            cin.get(); cin.get(); 
+        }
+        else if (opcion == "2") {
+            #ifdef _WIN32
+                system("cls");
+            #else
+                system("clear");
+            #endif
+
+            ifstream archivoBin("ruta_calculada.bin", ios::binary); 
+            
+            cout << "========================================================" << endl;
+            cout << "           HISTORIAL DE VIAJES ALMACENADOS              " << endl; 
+            cout << "========================================================" << endl;
+            cout << "Nro. Viaje\tOrigen\tDestino\tTiempo\tCosto (Bs)" << endl; 
+            cout << "--------------------------------------------------------" << endl;
+
+            if (!archivoBin) {
+                cout << " [INFO] Historial vacio o sin registros todavia." << endl;
+            } else {
+                RutaCalculada registroLeido;
+                while (archivoBin.read((char*)&registroLeido, sizeof(RutaCalculada))) {
+                    cout << "   " << registroLeido.numRuta << "\t\t  "
+                         << registroLeido.idOrigen << "\t  "
+                         << registroLeido.idDestino << "\t"
+                         << registroLeido.tiempoMinutos << " min\t "
+                         << fixed << setprecision(2) << registroLeido.costoBs << " Bs." << endl;
+                }
+                archivoBin.close();
+            }
+            cout << "========================================================" << endl;
+            cout << "\nPresione Enter para regresar al Menu Principal...";
+            cin.get(); cin.get();
+        }
+        else if (opcion == "3") {
+            #ifdef _WIN32
+                system("cls");
+            #else
+                system("clear");
+            #endif
+
+            indiceMantenimiento = rand() % CANTIDAD_ESTACIONES;
+            idEstacionCerrada = listaEstaciones[indiceMantenimiento].id;
+
+            ofstream guardarMaint("mantenimiento.txt");
+            if (guardarMaint) {
+                guardarMaint << idEstacionCerrada << " " << indiceMantenimiento;
+                guardarMaint.close();
+            }
+
+            cout << "========================================================" << endl;
+            cout << "          ESTADO DE LA RED - MI TELEFERICO              " << endl;
+            cout << "========================================================" << endl;
+            cout << " [REPORTE EN TIEMPO REAL] Incidente detectado." << endl << endl;
+            cout << " La siguiente de las estaciones se encuentra en MANTENIMIENTO:" << endl << endl;
+            cout << " --> Linea:    " << listaEstaciones[indiceMantenimiento].nombreLineas << endl;
+            cout << " --> Terminal: " << listaEstaciones[indiceMantenimiento].nombreTerminal << endl;
+            cout << " --> Code ID: [" << idEstacionCerrada << "]" << endl;
+            cout << "========================================================" << endl;
+            cout << "\nPresione Enter para regresar al Menu Principal...";
+            cin.get(); cin.get();
+        }
+        else if (opcion == "4") {
+            cout << "\n¡Gracias por usar el sistema de optimizacion! Saliendo del programa..." << endl;
+        }
+
+    } while (opcion != "4");
+
+    return 0;
+}
