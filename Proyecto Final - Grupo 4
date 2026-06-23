@@ -1,3 +1,13 @@
+// Materia: Programación I, Paralelo 4
+
+// Grupo: 4
+
+// Autor: Angel José Amaru Llojlla 
+
+// Fecha creación: 21/06/2026
+
+// Nombre del Proyecto: Sistema de Mi Teleferico
+
 #include <iostream>
 #include <string>
 #include <iomanip>
@@ -37,6 +47,19 @@ struct RutaCalculada {
 };
 
 
+
+// Materia: Programación I, Paralelo 4
+
+// Grupo: 4
+
+// Autor:  Julio Angel Rodriguez Marca
+
+// Fecha creación: 22/06/2026
+
+// Nombre del Proyecto: Sistema de Mi Teleferico
+
+
+
 void guardarCajaPersistente(float saldo) {
     ofstream archivoCaja("caja.txt");
     if (archivoCaja) {
@@ -61,6 +84,20 @@ void generarTicketTexto(int numRuta, string nOrig, string lOrig, string nDest, s
         cout << "\n [ERROR] No se pudo crear el ticket_viaje.txt" << endl;
         return;
     }
+
+
+
+// Materia: Programación I, Paralelo 4
+
+// Grupo: 4
+
+// Autor: Angel José Amaru Llojlla 
+
+// Fecha creación: 22/06/2026
+
+// Nombre del Proyecto: Sistema de Mi Teleferico
+
+
 
     ticket << "===========================================================" << endl;
     ticket << "                  MI TELEFERICO - LA PAZ                   " << endl; 
@@ -90,7 +127,22 @@ void generarTicketTexto(int numRuta, string nOrig, string lOrig, string nDest, s
     ticket << " Origen:  " << nOrig << " (" << lOrig << ")" << endl; 
     ticket << " Destino: " << nDest << " (" << lDest << ")" << endl; 
     ticket << "-----------------------------------------------------------" << endl;
-    
+
+
+
+// Materia: Programación I, Paralelo 4
+
+// Grupo: 4
+
+// Autor:  Julio Angel Rodriguez Marca
+
+// Fecha creación: 22/06/2026
+
+// Nombre del Proyecto: Sistema de Mi Teleferico
+
+
+
+
     if (trans == 1) {
         ticket << " Tipo de viaje: Con transbordo en " << nTrans << endl; 
         ticket << " Desglose de tarifa:" << endl; 
@@ -106,7 +158,20 @@ void generarTicketTexto(int numRuta, string nOrig, string lOrig, string nDest, s
         ticket << " Desglose de tarifa:" << endl;
         ticket << "   - Tarifa Basica:                         Bs " << (tipoPasTexto != "Normal" ? "1.50" : "3.00") << endl;
     }
-    
+
+
+    // Materia: Programación I, Paralelo 4
+
+// Grupo: 4
+
+// Autor: Angel José Amaru Llojlla 
+
+// Fecha creación: 21/06/2026
+
+// Nombre del Proyecto: Sistema de Mi Teleferico
+
+
+
     ticket << "-----------------------------------------------------------" << endl;
     ticket << " Tiempo estimado total: " << tiempo << " minutos" << endl; 
     ticket << " Costo total del viaje: Bs " << fixed << setprecision(2) << costo << endl; 
@@ -150,7 +215,20 @@ float calcularRuta(int orig, int dest, int transbordo, int idTransbordo, int num
         }
     }
 
-   
+
+
+// Materia: Programación I, Paralelo 4
+
+// Grupo: 4
+
+// Autor:  Julio Angel Rodriguez Marca
+
+// Fecha creación: 22/06/2026
+
+// Nombre del Proyecto: Sistema de Mi Teleferico
+
+
+
     bool tieneDescuento = false;
     if (edadPas < 18) {
         tipoPasTexto = "Estudiante (Menor de edad)";
@@ -190,6 +268,23 @@ float calcularRuta(int orig, int dest, int transbordo, int idTransbordo, int num
     if (esHoraPico && metodoPago == 1) {
         tiempoTotal += 4; 
     }
+
+
+
+
+
+// Materia: Programación I, Paralelo 4
+
+// Grupo: 4
+
+// Autor: Alan Samir Garcia Condori  
+
+// Fecha creación: 22/06/2026
+
+// Nombre del Proyecto: Sistema de Mi Teleferico
+
+
+
 
     cout << "\n------------------------------------------------------------" << endl;
     cout << "                RESUMEN DEL TRAMO GENERADO                  " << endl; 
@@ -276,6 +371,20 @@ float calcularRuta(int orig, int dest, int transbordo, int idTransbordo, int num
     return precioTotal; 
 }
 
+
+
+// Materia: Programación I, Paralelo 4
+
+// Grupo: 4
+
+// Autor: Angel José Amaru Llojlla 
+
+// Fecha creación: 21/06/2026
+
+// Nombre del Proyecto: Sistema de Mi Teleferico
+
+
+
 int main() {
     srand(time(0));
 
@@ -353,6 +462,21 @@ int main() {
         
         cout << "Elija una opcion (1-4): ";
         cin >> opcion;
+
+
+
+// Materia: Programación I, Paralelo 4
+
+// Grupo: 4
+
+// Autor: Alan Samir Garcia Condori  
+
+// Fecha creación: 22/06/2026
+
+// Nombre del Proyecto: Sistema de Mi Teleferico
+
+
+
 
         // PANEL DEL PROPIETARIO CON CONTRASEÑA SECRETA
         
@@ -567,6 +691,20 @@ int main() {
 
             cout << "Seleccione Metodo de Pago (1: Efectivo en Ventanilla, 2: Tarjeta Mi Teleferico): ";
             cin >> metodoPago;
+
+
+
+// Materia: Programación I, Paralelo 4
+
+// Grupo: 4
+
+// Autor:  Julio Angel Rodriguez Marca
+
+// Fecha creación: 22/06/2026
+
+// Nombre del Proyecto: Sistema de Mi Teleferico
+
+
 
             // Sincroniza el contador dinámicamente con el tamaño del archivo binario real
             int tempContador = 0;
